@@ -1,0 +1,56 @@
+name: terraform
+
+on:
+  pull_request:
+    paths: ["infra/main/**", ".github/workflows/terraform.yml"]
+  push:
+    branches: [main]
+    paths: ["infra/main/**", ".github/workflows/terraform.yml"]
+
+permissions:
+  id-token: write   # lets the job ask GitHub for the signed OIDC note
+  contents: read
+
+defaults:
+  run:
+    working-directory: infra/main
+
+jobs:
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.1
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: us-east-1
+      - run: terraform fmt -check -recursive
+      - run: terraform init -input=false
+      - run: terraform validate
+      - name: Security scan
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: config
+          scan-ref: infra/main
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - run: terraform plan -input=false -lock-timeout=60s
+
+  apply:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.1
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: us-east-1
+      - run: terraform init -input=false
+      - run: terraform apply -input=false -auto-approve
