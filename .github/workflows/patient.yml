@@ -78,8 +78,10 @@ jobs:
       - name: Deploy by digest
         run: |
           aws ecs describe-task-definition --task-definition "$FAMILY" --query taskDefinition > td.json
-          jq --arg IMAGE "${{ steps.push.outputs.digest }}" \
-            '.containerDefinitions[0].image = $IMAGE | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)' \
+          jq --arg IMAGE "${{ steps.push.outputs.digest }}" --arg V "${{ github.sha }}" \
+            '.containerDefinitions[0].image = $IMAGE
+             | .containerDefinitions[0].environment = [{name:"DATABASE_URL",value:"sqlite:///patient.db"},{name:"FAULT_MODE",value:"none"},{name:"APP_VERSION",value:$V}]
+             | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)' \
             td.json > new-td.json
           NEW_ARN=$(aws ecs register-task-definition --cli-input-json file://new-td.json --query taskDefinition.taskDefinitionArn --output text)
           aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$NEW_ARN" --desired-count 1 > /dev/null
