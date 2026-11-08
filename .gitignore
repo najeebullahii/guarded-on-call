@@ -38,3 +38,4 @@ dist/
 scratch/
 .DS_Store
 Thumbs.db
+faultkit/.state/
