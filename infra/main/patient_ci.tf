@@ -65,6 +65,12 @@ data "aws_iam_policy_document" "patient_ci" {
       values   = ["ecs-tasks.amazonaws.com"]
     }
   }
+  # Lets the pipeline mark a revision as verified (tags are written at registration).
+  statement {
+    sid       = "TagVerifiedRevisions"
+    actions   = ["ecs:TagResource"]
+    resources = ["arn:aws:ecs:${var.region}:*:task-definition/${aws_ecs_task_definition.patient.family}:*"]
+  }
 }
 
 resource "aws_iam_role_policy" "patient_ci" {
