@@ -51,6 +51,19 @@ data "aws_iam_policy_document" "rollback_tool" {
     actions   = ["ecs:ListTaskDefinitions", "ecs:DescribeTaskDefinition"]
     resources = ["*"]
   }
+
+  # Moving the service to another revision hands that revision's execution role to ECS again.
+  # Only this one role, and only to ECS tasks.
+  statement {
+    sid       = "PassTheExecutionRole"
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.patient_exec.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "rollback_tool" {
