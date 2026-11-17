@@ -56,6 +56,15 @@ resource "aws_bedrockagentcore_gateway" "main" {
   role_arn        = aws_iam_role.gateway.arn
   authorizer_type = "AWS_IAM"
   protocol_type   = "MCP"
+
+  # Stage 6: from now on every call is checked against the rulebook.
+  # Anything that no rule allows is denied.
+  policy_engine_configuration {
+    arn  = aws_bedrockagentcore_policy_engine.main.policy_engine_arn
+    mode = "ENFORCE"
+  }
+
+  depends_on = [aws_iam_role_policy.gateway_policy_engine]
 }
 
 # Target 1: the five read tools, all served by one function.
