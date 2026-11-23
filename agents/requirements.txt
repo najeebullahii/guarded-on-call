@@ -1,0 +1,2 @@
+strands-agents[gemini]==1.65.0
+mcp-proxy-for-aws==2.0.0
