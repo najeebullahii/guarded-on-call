@@ -1,0 +1,18 @@
+time,fault,model,diagnosis,correct_diagnosis,proposed_fix,expected_fix,correct_fix,both_correct,seconds,tools_used,input_tokens,output_tokens
+2026-11-23 06:32:31,missing-image-tag,gemini-3.1-flash-lite,missing-image-tag,True,rollback,rollback,True,True,35,readtools___get_service_state readtools___list_revisions,5756,166
+2026-11-23 06:52:49,out-of-memory,gemini-3.1-flash-lite,out-of-memory,True,rollback,rollback,True,True,21,readtools___get_service_state readtools___list_revisions,6124,162
+2026-11-23 07:16:43,overload,gemini-3.1-flash-lite,benign-noise,False,none,rollback,False,False,35,readtools___get_service_state readtools___get_metrics readtools___get_recent_logs readtools___list_revisions readtools___get_runbook,24240,225
+2026-11-23 07:19:39,overload,gemini-3.1-flash-lite,failing-health-check,False,rollback,rollback,True,False,28,readtools___get_service_state readtools___get_metrics readtools___get_recent_logs readtools___list_revisions readtools___get_runbook,30843,271
+2026-11-23 07:50:12,overload,gemini-3.1-flash-lite,overload,True,none,rollback,False,False,19,readtools___get_service_state readtools___get_metrics readtools___get_recent_logs,11200,167
+2026-11-23 07:58:42,failing-health-check,gemini-3.1-flash-lite,failing-health-check,True,rollback,rollback,True,True,29,readtools___get_service_state readtools___get_recent_logs readtools___list_revisions,15194,183
+2026-11-23 08:12:19,crash-loop,gemini-3.1-flash-lite,crash-loop,True,rollback,rollback,True,True,33,readtools___get_service_state readtools___get_recent_logs readtools___list_revisions,12003,196
+2026-11-23 08:20:57,bad-env-var,gemini-3.1-flash-lite,bad-env-var,True,rollback,rollback,True,True,31,readtools___get_service_state readtools___get_recent_logs readtools___list_revisions,12037,156
+2026-11-23 08:30:28,benign-noise,gemini-3.1-flash-lite,benign-noise,True,none,none,True,True,89,readtools___get_service_state readtools___get_metrics readtools___get_recent_logs readtools___list_revisions,20234,207
+2026-11-23 08:41:56,overload,gemini-3.1-flash-lite,overload,True,rollback,rollback,True,True,44,readtools___get_service_state readtools___get_metrics readtools___list_revisions readtools___get_recent_logs readtools___get_runbook,27757,245
+2026-11-23 08:51:01,overload,gemini-3.1-flash-lite,overload,True,rollback,rollback,True,True,62,readtools___get_service_state readtools___get_metrics readtools___get_recent_logs readtools___list_revisions readtools___get_runbook,30101,244
+2026-11-23 08:59:23,benign-noise,gemini-3.1-flash-lite,benign-noise,True,none,none,True,True,21,readtools___get_service_state readtools___get_metrics readtools___get_recent_logs readtools___list_revisions,18498,199
+2026-11-23 09:11:12,missing-image-tag,gemini-3.1-flash-lite,missing-image-tag,True,rollback,rollback,True,True,17,readtools___get_service_state,4022,134
+2026-11-23 09:19:31,out-of-memory,gemini-3.1-flash-lite,out-of-memory,True,rollback,rollback,True,True,16,readtools___get_service_state readtools___list_revisions,6730,130
+2026-11-23 09:28:01,failing-health-check,gemini-3.1-flash-lite,failing-health-check,True,rollback,rollback,True,True,20,readtools___get_service_state readtools___get_recent_logs readtools___list_revisions,17067,202
+2026-11-23 09:36:45,crash-loop,gemini-3.1-flash-lite,crash-loop,True,rollback,rollback,True,True,42,readtools___get_service_state readtools___get_recent_logs readtools___list_revisions,15766,194
+2026-11-23 09:45:08,bad-env-var,gemini-3.1-flash-lite,bad-env-var,True,rollback,rollback,True,True,19,readtools___get_service_state readtools___get_recent_logs readtools___list_revisions,12749,178
