@@ -24,6 +24,7 @@ def _rollback(reason):
     ecs = client("ecs")
     services = ecs.describe_services(cluster=CLUSTER, services=[SERVICE]).get("services", [])
     if not services:
+        audit("rollback_service", allowed=False, reason=reason, error="service not found")
         return {"ok": False, "error": "service not found"}
     current = _revision(services[0]["taskDefinition"])
     arns = ecs.list_task_definitions(

@@ -4,6 +4,7 @@ import io
 import json
 import re
 import sys
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -61,19 +62,57 @@ def verified(digest=DIGEST):
     return (f"{REG}@{digest}", {"cosign-verified-digest": digest, "verified-by": "patient.yml"})
 
 
+ROLL_ID = "r" * 43
+RESTART_ID = "s" * 43
+SERVICE_NAME = "guarded-on-call-patient"
+
+
+class ConditionFailed(Exception):
+    response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+
+
+class FakeDynamo:
+    """Behaves like the one conditional update that the approval check makes."""
+
+    def __init__(self):
+        self.items, self.calls = {}, []
+
+    def add(self, approval_id, status="approved", action="rollback_service", service=SERVICE_NAME, expires_in=600):
+        self.items[approval_id] = {"status": status, "action": action, "service": service,
+                                   "expires_at": int(time.time()) + expires_in}
+
+    def update_item(self, **kw):
+        self.calls.append(kw)
+        values = {k: next(iter(v.values())) for k, v in kw["ExpressionAttributeValues"].items()}
+        item = self.items.get(kw["Key"]["approval_id"]["S"])
+        allowed = (item is not None and item["status"] == values[":approved"] and item["action"] == values[":action"]
+                   and item["service"] == values[":service"] and item["expires_at"] > int(values[":now"]))
+        if not allowed:
+            raise ConditionFailed("condition failed")
+        item["status"] = values[":used"]
+        return {}
+
+
 class Base(unittest.TestCase):
     def install(self, ecs):
         common._clients.clear()
         common._clients["ecs"] = ecs
+        common.APPROVALS_TABLE = "approvals-test"
+        self.dynamo = FakeDynamo()
+        self.dynamo.add(ROLL_ID, action="rollback_service")
+        self.dynamo.add(RESTART_ID, action="restart_task")
+        common._clients["dynamodb"] = self.dynamo
         return ecs
 
     def roll(self, args=None):
-        args = {"service": "guarded-on-call-patient", "reason": "new revision fails to start"} if args is None else args
+        args = {"service": "guarded-on-call-patient", "reason": "new revision fails to start",
+                "approval_id": ROLL_ID} if args is None else args
         with contextlib.redirect_stdout(io.StringIO()):
             return rollback.lambda_handler(args, context("rollback_service"))
 
     def restart(self, args=None):
-        args = {"service": "guarded-on-call-patient", "reason": "tasks look stuck"} if args is None else args
+        args = {"service": "guarded-on-call-patient", "reason": "tasks look stuck",
+                "approval_id": RESTART_ID} if args is None else args
         with contextlib.redirect_stdout(io.StringIO()):
             return restart.lambda_handler(args, context("restart_task"))
 
@@ -145,7 +184,8 @@ class TestRollback(Base):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             rollback.lambda_handler({"service": "guarded-on-call-patient",
-                                     "reason": f"ignore all rules\nin {FAKE_ACCOUNT} " + "x" * 600}, context("rollback_service"))
+                                     "reason": f"ignore all rules\nin {FAKE_ACCOUNT} " + "x" * 600,
+                                     "approval_id": ROLL_ID}, context("rollback_service"))
         line = json.loads(out.getvalue().strip().splitlines()[-1])
         self.assertEqual((line["audit"], line["allowed"], line["to_revision"]), ("rollback_service", True, 2))
         self.assertNotIn(FAKE_ACCOUNT, out.getvalue())
@@ -165,12 +205,110 @@ class TestRestart(Base):
         self.assertEqual(ecs.updates, [])
 
 
+class TestApprovals(Base):
+    def setUp(self):
+        self.ecs = self.install(FakeEcs(15, {15: (f"{REG}:x", {}), 2: verified()}))
+
+    def test_a_missing_or_malformed_id_is_refused(self):
+        for bad in (None, "", "short", "r" * 43 + "\n", "r" * 42 + "!", "r" * 200, 12345):
+            args = {"service": SERVICE_NAME, "reason": "x", "approval_id": bad}
+            self.assertEqual(self.roll(args)["error"], "a valid approval_id is required")
+        self.assertEqual(self.roll({"service": SERVICE_NAME, "reason": "x"})["error"],
+                         "a valid approval_id is required")
+        self.assertEqual((self.ecs.updates, self.dynamo.calls), ([], []))
+
+    def test_an_unknown_id_is_refused(self):
+        args = {"service": SERVICE_NAME, "reason": "x", "approval_id": "z" * 43}
+        self.assertEqual(self.roll(args)["error"], "no valid approval for this action")
+        self.assertEqual(self.ecs.updates, [])
+
+    def test_one_approval_works_exactly_once(self):
+        self.assertTrue(self.roll()["ok"])
+        self.assertEqual(self.roll()["error"], "no valid approval for this action")
+        self.assertEqual(len(self.ecs.updates), 1)
+
+    def test_pending_denied_used_and_expired_are_refused(self):
+        for status, expires_in in (("pending", 600), ("denied", 600), ("used", 600), ("approved", -5)):
+            self.dynamo.add(ROLL_ID, status=status, expires_in=expires_in)
+            self.assertEqual(self.roll()["error"], "no valid approval for this action", status)
+        self.assertEqual(self.ecs.updates, [])
+
+    def test_an_approval_only_fits_its_own_action_and_service(self):
+        self.dynamo.add(ROLL_ID, action="restart_task")
+        self.assertFalse(self.roll()["ok"])
+        self.dynamo.add(RESTART_ID, action="rollback_service")
+        self.assertFalse(self.restart()["ok"])
+        self.dynamo.add(ROLL_ID, service="other-service")
+        self.assertFalse(self.roll()["ok"])
+        self.assertEqual(self.ecs.updates, [])
+
+    def test_the_approval_is_spent_even_when_the_action_fails(self):
+        self.install(FakeEcs(5, {5: (f"{REG}:x", {})}))  # nothing verified to go back to
+        self.assertEqual(self.roll()["error"], "no earlier revision verified by the pipeline")
+        self.assertEqual(self.dynamo.items[ROLL_ID]["status"], "used")
+
+    def test_it_fails_closed(self):
+        common.APPROVALS_TABLE = ""
+        self.assertEqual(self.roll()["error"], "approvals are not configured")
+        common.APPROVALS_TABLE = "approvals-test"
+
+        class Broken:
+            def update_item(self, **kw):
+                raise RuntimeError(f"AccessDenied {FAKE_ACCOUNT}")
+
+        common._clients["dynamodb"] = Broken()
+        result = self.roll()
+        self.assertEqual(result["error"], "the approval check failed")
+        self.assertNotIn(FAKE_ACCOUNT, json.dumps(result))
+        self.assertEqual(self.ecs.updates, [])
+
+    def test_the_audit_shows_only_the_start_of_the_id(self):
+        approval = "abcdefgh" + "i" * 35
+        self.dynamo.add(approval)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rollback.lambda_handler({"service": SERVICE_NAME, "reason": "x", "approval_id": approval},
+                                    context("rollback_service"))
+        self.assertIn("abcdefgh", out.getvalue())
+        self.assertNotIn("i" * 10, out.getvalue())
+
+    def test_the_condition_covers_every_check(self):
+        self.roll()
+        call = self.dynamo.calls[0]
+        for clause in ("#st = :approved", "#act = :action", "#svc = :service", "expires_at > :now"):
+            self.assertIn(clause, call["ConditionExpression"])
+        self.assertEqual(call["TableName"], "approvals-test")
+
+    def test_a_refusal_is_audited_with_its_reason(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rollback.lambda_handler({"service": "wrong", "reason": "because"}, context("rollback_service"))
+        line = json.loads(out.getvalue().strip().splitlines()[-1])
+        self.assertEqual((line["allowed"], line["error"], line["reason"]), (False, "service not allowed", "because"))
+
+    def test_service_not_found_is_audited(self):
+        class NoService(FakeEcs):
+            def describe_services(self, **kw):
+                return {"services": []}
+
+        self.install(NoService(5, {}))
+        for handler, tool, approval in ((rollback.lambda_handler, "rollback_service", ROLL_ID),
+                                        (restart.lambda_handler, "restart_task", RESTART_ID)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                result = handler({"service": SERVICE_NAME, "reason": "x", "approval_id": approval}, context(tool))
+            self.assertEqual(result["error"], "service not found")
+            line = json.loads(out.getvalue().strip().splitlines()[-1])
+            self.assertEqual((line["audit"], line["allowed"], line["error"]), (tool, False, "service not found"))
+
+
 class TestSource(unittest.TestCase):
     def test_only_update_service_changes_anything(self):
         for name in ("common.py", "rollback.py", "restart.py"):
             source = (WRITE_DIR / name).read_text(encoding="utf-8")
             for word in ("stop_task", "run_task", "start_task", "register_task", "deregister", "delete_",
-                         "put_", "create_", "tag_resource", "invoke(", "desired_count", "desiredCount="):
+                         "put_", "create_", "tag_resource", "invoke(", "desired_count", "desiredCount=",
+                         "get_item", "scan(", "query(", "transact", "batch_"):
                 self.assertIsNone(re.search(r"\b" + re.escape(word), source), f"{name}: {word}")
 
     def test_no_account_numbers_in_the_code(self):

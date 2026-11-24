@@ -40,6 +40,12 @@ data "aws_iam_policy_document" "rollback_tool" {
   }
 
   statement {
+    sid       = "UseUpOneApproval"
+    actions   = ["dynamodb:UpdateItem"]
+    resources = [aws_dynamodb_table.approvals.arn]
+  }
+
+  statement {
     sid       = "ChangeOnlyThePatientService"
     actions   = ["ecs:DescribeServices", "ecs:UpdateService"]
     resources = [aws_ecs_service.patient.id]
@@ -86,9 +92,10 @@ resource "aws_lambda_function" "rollback_tool" {
 
   environment {
     variables = {
-      CLUSTER = local.tools_cluster_name
-      SERVICE = local.tools_service_name
-      FAMILY  = local.tools_service_name
+      CLUSTER         = local.tools_cluster_name
+      SERVICE         = local.tools_service_name
+      FAMILY          = local.tools_service_name
+      APPROVALS_TABLE = aws_dynamodb_table.approvals.name
     }
   }
 
@@ -120,6 +127,12 @@ data "aws_iam_policy_document" "restart_tool" {
   }
 
   statement {
+    sid       = "UseUpOneApproval"
+    actions   = ["dynamodb:UpdateItem"]
+    resources = [aws_dynamodb_table.approvals.arn]
+  }
+
+  statement {
     sid       = "ChangeOnlyThePatientService"
     actions   = ["ecs:DescribeServices", "ecs:UpdateService"]
     resources = [aws_ecs_service.patient.id]
@@ -146,9 +159,10 @@ resource "aws_lambda_function" "restart_tool" {
 
   environment {
     variables = {
-      CLUSTER = local.tools_cluster_name
-      SERVICE = local.tools_service_name
-      FAMILY  = local.tools_service_name
+      CLUSTER         = local.tools_cluster_name
+      SERVICE         = local.tools_service_name
+      FAMILY          = local.tools_service_name
+      APPROVALS_TABLE = aws_dynamodb_table.approvals.name
     }
   }
 
