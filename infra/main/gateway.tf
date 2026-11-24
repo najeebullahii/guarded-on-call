@@ -201,6 +201,13 @@ resource "aws_bedrockagentcore_gateway_target" "rollback_tool" {
                 description = "A short reason for the rollback. It is written to the audit log."
                 required    = true
               }
+
+              property {
+                name        = "approval_id"
+                type        = "string"
+                description = "The one time id of the approval that a person gave for this action. Without a valid, unused approval the tool refuses."
+                required    = true
+              }
             }
           }
         }
@@ -245,6 +252,13 @@ resource "aws_bedrockagentcore_gateway_target" "restart_tool" {
                 name        = "reason"
                 type        = "string"
                 description = "A short reason for the restart. It is written to the audit log."
+                required    = true
+              }
+
+              property {
+                name        = "approval_id"
+                type        = "string"
+                description = "The one time id of the approval that a person gave for this action. Without a valid, unused approval the tool refuses."
                 required    = true
               }
             }

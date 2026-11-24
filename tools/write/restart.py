@@ -6,6 +6,7 @@ def _restart(reason):
     ecs = client("ecs")
     services = ecs.describe_services(cluster=CLUSTER, services=[SERVICE]).get("services", [])
     if not services:
+        audit("restart_task", allowed=False, reason=reason, error="service not found")
         return {"ok": False, "error": "service not found"}
     if services[0].get("desiredCount", 0) < 1:
         audit("restart_task", allowed=False, reason=reason, error="service is switched off")
