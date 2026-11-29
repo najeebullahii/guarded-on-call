@@ -1,0 +1,30 @@
+name: tests
+
+# Runs the unit tests of tools/ and agents/ on pull requests and on main.
+# Pure logic only: no AWS credentials, no secrets, no packages installed.
+# The 2 agent tests that need Strands are skipped here and run on the laptop
+# in the agent environment.
+
+on:
+  pull_request:
+    paths: ["tools/**", "agents/**", ".github/workflows/tests.yml"]
+  push:
+    branches: [main]
+    paths: ["tools/**", "agents/**", ".github/workflows/tests.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Tests of the tools
+        run: python -m unittest discover -s tools/tests
+      - name: Tests of the agents
+        run: python -m unittest discover -s agents/tests
