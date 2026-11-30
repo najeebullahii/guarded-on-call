@@ -2,10 +2,10 @@ name: terraform
 
 on:
   pull_request:
-    paths: ["infra/main/**", ".github/workflows/terraform.yml"]
+    paths: ["infra/main/**", "tools/**", "!tools/tests/**", ".github/workflows/terraform.yml"]
   push:
     branches: [main]
-    paths: ["infra/main/**", ".github/workflows/terraform.yml"]
+    paths: ["infra/main/**", "tools/**", "!tools/tests/**", ".github/workflows/terraform.yml"]
 
 permissions:
   id-token: write   # lets the job ask GitHub for the signed OIDC note
