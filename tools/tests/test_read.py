@@ -87,7 +87,7 @@ class FakeEcs:
         assert kw["familyPrefix"] == "guarded-on-call-patient"
         return {"taskDefinitionArns": [f"arn:aws:ecs:us-east-1:{FAKE_ACCOUNT}:task-definition/guarded-on-call-patient:{n}" for n in (15, 3, 2)]}
 
-    def describe_task_definition(self, taskDefinition):
+    def describe_task_definition(self, taskDefinition, **kw):
         n = int(taskDefinition.rsplit(":", 1)[1])
         env = {
             15: [{"name": "FAULT_MODE", "value": "SECRET-VALUE-XYZ"}, {"name": "APP_VERSION", "value": "v2"}],

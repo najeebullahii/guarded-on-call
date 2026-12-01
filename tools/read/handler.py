@@ -277,23 +277,71 @@ def _env(task_definition):
     return {e["name"]: e.get("value") for e in container.get("environment", [])}
 
 
+TARGET_SEARCH_LIMIT = 30  # revisions below the current one that are searched for a rollback target
+
+
+def _revision_number(arn):
+    try:
+        return int(str(arn).rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        return None
+
+
+def _is_verified(task_definition, tags):
+    # The same rule as the rollback tool: the image is pinned by digest and the
+    # pipeline's tag holds that digest.
+    image = task_definition["containerDefinitions"][0].get("image", "")
+    if "@sha256:" not in image:
+        return False
+    return tags.get("cosign-verified-digest") == image.split("@", 1)[1]
+
+
+def _diff(newer, older):
+    mine, theirs = _env(newer), _env(older)
+    return {
+        "image_changed": newer["containerDefinitions"][0].get("image")
+        != older["containerDefinitions"][0].get("image"),
+        "env_added": sorted(set(mine) - set(theirs)),
+        "env_removed": sorted(set(theirs) - set(mine)),
+        "env_value_changed": sorted(n for n in set(mine) & set(theirs) if mine[n] != theirs[n]),
+        "cpu_or_memory_changed": (newer.get("cpu"), newer.get("memory"))
+        != (older.get("cpu"), older.get("memory")),
+    }
+
+
 def list_revisions(args):
     limit = as_int(args.get("limit"), 6, 2, 10)
     ecs = _client("ecs")
-    arns = ecs.list_task_definitions(
-        familyPrefix=FAMILY, status="ACTIVE", sort="DESC", maxResults=limit
-    ).get("taskDefinitionArns", [])
-    definitions = [
-        ecs.describe_task_definition(taskDefinition=arn)["taskDefinition"] for arn in arns
+    arns = [
+        arn
+        for arn in ecs.list_task_definitions(
+            familyPrefix=FAMILY, status="ACTIVE", sort="DESC", maxResults=100
+        ).get("taskDefinitionArns", [])
+        if str(arn).split("/")[-1].rsplit(":", 1)[0] == FAMILY
     ]
+    described = {}
+
+    def describe(arn):
+        # One call per revision, with its tags, reused by every part of the answer.
+        if arn not in described:
+            described[arn] = ecs.describe_task_definition(taskDefinition=arn, include=["TAGS"])
+        return described[arn]
+
+    def tags_of(arn):
+        return {t["key"]: t["value"] for t in describe(arn).get("tags", [])}
+
+    window = arns[:limit]
+    definitions = [describe(arn)["taskDefinition"] for arn in window]
     svc = _service()
     current = short_name(svc.get("taskDefinition", "")) if svc else None
+    current_number = _revision_number(current) if current else None
     revisions = []
-    for index, td in enumerate(definitions):
+    for index, (arn, td) in enumerate(zip(window, definitions)):
         name = short_name(td.get("taskDefinitionArn", f"{FAMILY}:{td.get('revision')}"))
         entry = {
             "revision": td.get("revision"),
             "is_current": name == current,
+            "verified": _is_verified(td, tags_of(arn)),
             "registered": iso(td.get("registeredAt")),
             "image": short_image(td["containerDefinitions"][0].get("image", "")),
             "env_names": sorted(_env(td)),
@@ -301,23 +349,51 @@ def list_revisions(args):
         }
         if index + 1 < len(definitions):
             older = definitions[index + 1]
-            mine, theirs = _env(td), _env(older)
-            entry["changes_vs_older_revision"] = {
-                "older_revision": older.get("revision"),
-                "image_changed": td["containerDefinitions"][0].get("image")
-                != older["containerDefinitions"][0].get("image"),
-                "env_added": sorted(set(mine) - set(theirs)),
-                "env_removed": sorted(set(theirs) - set(mine)),
-                "env_value_changed": sorted(n for n in set(mine) & set(theirs) if mine[n] != theirs[n]),
-                "cpu_or_memory_changed": (td.get("cpu"), td.get("memory"))
-                != (older.get("cpu"), older.get("memory")),
-            }
+            entry["changes_vs_older_revision"] = {"older_revision": older.get("revision"), **_diff(td, older)}
         revisions.append(entry)
+    # The revision that rollback_service would choose: the newest verified revision
+    # below the current one (same rule, same order), searched in a limited number.
+    target_arn = None
+    if current_number is not None:
+        searched = 0
+        for arn in arns:
+            number = _revision_number(arn)
+            if number is None or number >= current_number:
+                continue
+            if searched >= TARGET_SEARCH_LIMIT:
+                break
+            searched += 1
+            if _is_verified(describe(arn)["taskDefinition"], tags_of(arn)):
+                target_arn = arn
+                break
+    rollback_target = None
+    current_vs_target = None
+    if target_arn:
+        target_td = describe(target_arn)["taskDefinition"]
+        rollback_target = {
+            "revision": target_td.get("revision"),
+            "image": short_image(target_td["containerDefinitions"][0].get("image", "")),
+        }
+        current_arn = next((a for a in arns if _revision_number(a) == current_number), None)
+        if current_arn:
+            current_vs_target = {
+                "target_revision": target_td.get("revision"),
+                **_diff(describe(current_arn)["taskDefinition"], target_td),
+            }
     return {
         "family": FAMILY,
         "current_revision": current,
         "revisions_newest_first": revisions,
-        "note": "Environment variable values are not shown on purpose. Only names, and whether a value changed.",
+        "rollback_target": rollback_target,
+        "current_vs_rollback_target": current_vs_target,
+        "note": (
+            "Environment variable values are not shown on purpose. Only names, and whether a value changed. "
+            "changes_vs_older_revision compares with the next older active revision in this list, which is "
+            "not always the revision the service ran before. rollback_target is the revision that "
+            "rollback_service would choose (the newest verified revision below the current one, searched "
+            "among the 30 revisions below it); it is null when none is found. "
+            "current_vs_rollback_target shows what a rollback would change."
+        ),
     }
 
 
