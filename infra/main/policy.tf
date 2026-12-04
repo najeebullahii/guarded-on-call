@@ -73,7 +73,9 @@ locals {
   # The caller is matched by role name. The account part of the address is a
   # wildcard, so no account number is written in this file. Both forms of the
   # address are accepted: with and without the session name.
-  agent_is_caller = "(principal.id like \"arn:aws:sts::*:assumed-role/guarded-agent-role\" || principal.id like \"arn:aws:sts::*:assumed-role/guarded-agent-role/*\")"
+  # Two roles count as the agents: the agent role (the builder takes it for tests) and the runtime role
+  # of the hosted agents (Stage 9).
+  agent_is_caller = "(principal.id like \"arn:aws:sts::*:assumed-role/guarded-agent-role\" || principal.id like \"arn:aws:sts::*:assumed-role/guarded-agent-role/*\" || principal.id like \"arn:aws:sts::*:assumed-role/guarded-runtime-role\" || principal.id like \"arn:aws:sts::*:assumed-role/guarded-runtime-role/*\")"
   gateway_address = aws_bedrockagentcore_gateway.main.gateway_arn
 }
 
