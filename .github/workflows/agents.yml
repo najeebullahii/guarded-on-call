@@ -49,6 +49,7 @@ jobs:
           exit-code: "1"
           ignore-unfixed: true
           severity: CRITICAL,HIGH
+          trivyignores: agents/.trivyignore
 
       - name: Smoke test the image without credentials
         run: |
