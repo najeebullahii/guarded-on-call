@@ -1,0 +1,9 @@
+# CVE-2025-47273 (setuptools, path traversal in PackageIndex): a false positive for this image.
+# Trivy reports setuptools 70.3.0, but the image installs setuptools 84.2.1 (the only copy:
+# checked with pip list, an import of setuptools and a search of every package metadata file).
+# The number 70.3.0 comes from pip's own bill of materials file, pip/_vendor/bom.cdx.json,
+# which lists setuptools 70.3.0 as a component that pip bundles. A copy of the image without
+# that one file produced 0 findings with Trivy 0.69.3. The vulnerable code (PackageIndex) is not
+# inside pip: no package_index module exists under pip. pip is a build time tool only; the
+# running agents never call it. Reviewed 2026-12-06.
+CVE-2025-47273
