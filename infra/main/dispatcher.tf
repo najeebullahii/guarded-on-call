@@ -9,6 +9,11 @@ resource "aws_dynamodb_table" "incidents" {
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "incident_id"
 
+  # The stream feeds the starter (agents_starter.tf). The view type "new image" is enough: the starter only
+  # looks at the new status.
+  stream_enabled   = true
+  stream_view_type = "NEW_IMAGE"
+
   attribute {
     name = "incident_id"
     type = "S"
