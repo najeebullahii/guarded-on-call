@@ -46,6 +46,35 @@ class ConfigTests(unittest.TestCase):
             self.assertNotIn("secret-host", str(err))
 
 
+class HostSettingsTests(unittest.TestCase):
+    def test_the_default_is_the_runtime_mode_with_10_seconds(self):
+        for environ in ({}, {"HOST_MODE": "", "POLL_SECONDS": " "}):
+            with self.subTest(environ=environ):
+                self.assertEqual(runtime_config.load_host_settings(environ), {"mode": "runtime", "poll_seconds": 10})
+
+    def test_each_mode_can_be_chosen(self):
+        for value, expected in (("poll", "poll"), (" poll ", "poll"), ("runtime", "runtime")):
+            with self.subTest(value=value):
+                self.assertEqual(runtime_config.load_host_settings({"HOST_MODE": value})["mode"], expected)
+
+    def test_an_unknown_mode_is_refused(self):
+        for value in ("Poll", "web", "polling", "poll,runtime"):
+            with self.subTest(value=value):
+                with self.assertRaises(runtime_config.ConfigError):
+                    runtime_config.load_host_settings({"HOST_MODE": value})
+
+    def test_the_poll_seconds_can_be_set_within_limits(self):
+        for value, expected in (("5", 5), ("60", 60), (" 30 ", 30)):
+            with self.subTest(value=value):
+                self.assertEqual(runtime_config.load_host_settings({"POLL_SECONDS": value})["poll_seconds"], expected)
+
+    def test_poll_seconds_outside_the_limits_or_not_a_number_are_refused(self):
+        for value in ("4", "61", "0", "-5", "ten", "1.5"):
+            with self.subTest(value=value):
+                with self.assertRaises(runtime_config.ConfigError):
+                    runtime_config.load_host_settings({"POLL_SECONDS": value})
+
+
 class RedactorTests(unittest.TestCase):
     def test_a_secret_is_hidden_everywhere_it_appears(self):
         redact = runtime_config.Redactor()

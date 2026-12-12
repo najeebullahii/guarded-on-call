@@ -4,7 +4,10 @@ It serves GET /ping and POST /invocations (runtime_app.py) in a second thread. I
 For each wake up it does what the laptop runner does: read the incident item, claim it with one conditional update, run
 the pipeline (triage, investigator, fixer behind the approval gate) and close the item. Nothing from the wake up call
 reaches the pipeline. Everything runs as the runtime role: the gateway, the approval function, the Gemini key and the
-incident item. The settings come from the environment (runtime_config.py)."""
+incident item. The settings come from the environment (runtime_config.py).
+
+With HOST_MODE=poll (ECS Fargate) there is no web server and no wake up: it reads the incident item every POLL_SECONDS
+seconds and everything else is the same, under the task role."""
 import json
 import os
 import signal
@@ -31,6 +34,7 @@ TABLE = "guarded-on-call-incidents"
 def main():
     try:
         config = runtime_config.load_config(os.environ)
+        host = runtime_config.load_host_settings(os.environ)
     except runtime_config.ConfigError as err:
         sys.exit("Configuration error: " + str(err))
 
@@ -65,6 +69,11 @@ def main():
 
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda signum, frame: stop.set())
+    if host["mode"] == "poll":
+        note("the hosted agents are running; checking the incident table every %d seconds" % host["poll_seconds"])
+        runtime_app.run_poller(work, stop, host["poll_seconds"], log=note)
+        note("the hosted agents are stopping")
+        return
     state = runtime_app.State()
     server = runtime_app.start_server(state, log=note)
     note("the hosted agents are running; waiting for wake ups")
