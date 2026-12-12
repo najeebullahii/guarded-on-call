@@ -194,6 +194,31 @@ data "aws_iam_policy_document" "agents_ci" {
     ]
     resources = [aws_ecr_repository.agents.arn]
   }
+  statement {
+    sid       = "TaskDefinitions"
+    actions   = ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "DeployAgentsService"
+    actions   = ["ecs:UpdateService", "ecs:DescribeServices"]
+    resources = [aws_ecs_service.agents.id]
+  }
+  statement {
+    sid       = "PassTheTaskRoles"
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.patient_exec.arn, aws_iam_role.agents_task.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+  statement {
+    sid       = "TagVerifiedRevisions"
+    actions   = ["ecs:TagResource"]
+    resources = ["arn:aws:ecs:${var.region}:*:task-definition/${aws_ecs_task_definition.agents.family}:*"]
+  }
 }
 
 resource "aws_iam_role_policy" "agents_ci" {

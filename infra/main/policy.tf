@@ -75,7 +75,8 @@ locals {
   # address are accepted: with and without the session name.
   # Two roles count as the agents: the agent role (the builder takes it for tests) and the runtime role
   # of the hosted agents (Stage 9).
-  agent_is_caller = "(principal.id like \"arn:aws:sts::*:assumed-role/guarded-agent-role\" || principal.id like \"arn:aws:sts::*:assumed-role/guarded-agent-role/*\" || principal.id like \"arn:aws:sts::*:assumed-role/guarded-runtime-role\" || principal.id like \"arn:aws:sts::*:assumed-role/guarded-runtime-role/*\")"
+  # Also the ECS task role of the hosted agents (agents_ecs.tf).
+  agent_is_caller = "(principal.id like \"arn:aws:sts::*:assumed-role/guarded-agent-role\" || principal.id like \"arn:aws:sts::*:assumed-role/guarded-agent-role/*\" || principal.id like \"arn:aws:sts::*:assumed-role/guarded-runtime-role\" || principal.id like \"arn:aws:sts::*:assumed-role/guarded-runtime-role/*\" || principal.id like \"arn:aws:sts::*:assumed-role/guarded-agents-task-role\" || principal.id like \"arn:aws:sts::*:assumed-role/guarded-agents-task-role/*\")"
   gateway_address = aws_bedrockagentcore_gateway.main.gateway_arn
 }
 
