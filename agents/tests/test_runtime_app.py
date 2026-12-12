@@ -20,6 +20,60 @@ class FakeClock:
         return self.value
 
 
+class FakeStop:
+    """A stop event that sets itself after `rounds` waits, and never lets a broken loop run for ever."""
+
+    def __init__(self, rounds):
+        self.rounds, self.checks, self.waits = rounds, 0, []
+
+    def is_set(self):
+        self.checks += 1
+        return len(self.waits) >= self.rounds or self.checks > 20
+
+    def wait(self, timeout=None):
+        self.waits.append(timeout)
+
+
+class PollerTests(unittest.TestCase):
+    def test_it_works_once_per_round_and_waits_between(self):
+        stop, calls = FakeStop(3), []
+        runtime_app.run_poller(lambda: calls.append(1), stop, 0.01, log=lambda text: None)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(stop.waits, [0.01, 0.01, 0.01])
+
+    def test_only_a_round_that_did_something_is_logged(self):
+        answers, lines = iter([None, "acted", None]), []
+        runtime_app.run_poller(lambda: next(answers), FakeStop(3), 0.01, log=lines.append)
+        self.assertEqual(lines, ["work done: acted"])
+
+    def test_a_failed_round_is_logged_by_its_type_and_the_next_one_runs(self):
+        lines, calls = [], []
+
+        def work():
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("secret detail")
+            return "acted"
+
+        runtime_app.run_poller(work, FakeStop(2), 0.01, log=lines.append)
+        self.assertEqual(lines, ["poll failed: RuntimeError", "work done: acted"])
+
+    def test_a_stop_before_the_start_does_no_work(self):
+        stop, calls = threading.Event(), []
+        stop.set()
+        runtime_app.run_poller(lambda: calls.append(1), stop, 0.01, log=lambda text: None)
+        self.assertEqual(calls, [])
+
+    def test_a_stop_ends_a_long_wait_at_once(self):
+        stop, worked = threading.Event(), threading.Event()
+        thread = threading.Thread(target=runtime_app.run_poller, args=(worked.set, stop, 60), daemon=True)
+        thread.start()
+        self.assertTrue(worked.wait(5))
+        stop.set()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+
+
 class StateTests(unittest.TestCase):
     def test_starts_healthy(self):
         ping = runtime_app.State().ping()

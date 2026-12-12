@@ -132,6 +132,19 @@ def start_server(state, port=PORT, host="0.0.0.0", log=print):
     return server
 
 
+def run_poller(work, stop, poll_seconds, log=print):
+    """Poll mode (ECS): call `work()`, wait `poll_seconds`, repeat until `stop` is set. The wait ends at once on a stop.
+    `work()` returns None when nothing waits. A failed round is logged by its type and the next round tries again."""
+    while not stop.is_set():
+        try:
+            outcome = work()
+            if outcome is not None:
+                log("work done: " + str(outcome))
+        except Exception as err:  # noqa: BLE001
+            log("poll failed: " + type(err).__name__)
+        stop.wait(poll_seconds)
+
+
 def run_worker(state, work, stop, wait_seconds=5.0, log=print):
     """Run this in the MAIN thread. `work()` takes no argument; it is called once at the start (an incident may already
     wait) and once for each wake up, until `stop` is set. An error in `work` is logged by its type and the loop goes on."""
