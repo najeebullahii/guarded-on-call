@@ -2,7 +2,7 @@ name: agents
 
 # Builds the hosted agents image natively for ARM64 (the AgentCore Runtime needs ARM64), scans it twice with Trivy and
 # starts it once without any credentials as a smoke test. On a pull request that is all. On main (and by hand) it also
-# pushes the image, signs it keyless with cosign and verifies the signature. The deploy comes with the runtime in Terraform.
+# pushes the image, signs it keyless with cosign and verifies the signature. Then it deploys that digest to the ECS service.
 
 on:
   pull_request:
@@ -108,3 +108,26 @@ jobs:
             --certificate-identity="https://github.com/najeebullahii/guarded-on-call/.github/workflows/agents.yml@refs/heads/main" \
             --certificate-oidc-issuer="https://token.actions.githubusercontent.com" \
             ${{ steps.push.outputs.digest }}
+
+      - name: Deploy the verified image to the ECS service
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE: ${{ steps.push.outputs.digest }}
+          CLUSTER: guarded-on-call
+          SERVICE: guarded-on-call-agents
+          FAMILY: guarded-on-call-agents
+        run: |
+          set -euo pipefail
+          DIGEST="${IMAGE#*@}"
+          aws ecs describe-task-definition --task-definition "$FAMILY" --query taskDefinition > td.json
+          jq --arg IMAGE "$IMAGE" --arg D "$DIGEST" \
+            '.containerDefinitions[0].image = $IMAGE
+             | .tags = [{key:"cosign-verified-digest",value:$D},{key:"verified-by",value:"agents.yml"}]
+             | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)' \
+            td.json > new-td.json
+          jq -e '.containerDefinitions[0].environment | any(.name == "HOST_MODE" and .value == "poll")' new-td.json > /dev/null \
+            || { echo "The task definition is not in poll mode. Not deploying."; exit 1; }
+          NEW_ARN=$(aws ecs register-task-definition --cli-input-json file://new-td.json --query taskDefinition.taskDefinitionArn --output text)
+          aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$NEW_ARN" > /dev/null
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+          echo "deployed revision ${NEW_ARN##*:}"
