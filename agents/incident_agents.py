@@ -7,6 +7,7 @@ The module imports no third party package: the agent factory, the deadline and t
 - the fixer's write calls go through the approval gate, which is attached to the fixer agent only;
 - the investigator's report is validated by `parse_report` before anything else sees it."""
 import contextlib
+import sys
 import time
 
 from approval_gate import ApprovalGate, attach, clean
@@ -15,6 +16,64 @@ from report import get_report, read_tools_only, run_with_fallback
 
 TIME_LIMIT = 150  # seconds for one model attempt
 READ_TOOLS = 5
+# Step limits for ONE agent: (model calls, tool calls). The investigator's prompt allows 8 tool calls, so this is a
+# backstop. The fixer has no tool limit here: its one write call is controlled by the approval gate.
+LIMITS = {"triage": (4, 3), "investigator": (12, 12), "fixer": (4, None)}
+TOOL_LIMIT_TEXT = "The step limit is reached. Do not call any more tools. Answer now with what you already have."
+
+
+class StepLimitError(RuntimeError):
+    """An agent asked the model too many times."""
+
+
+def to_stderr(text):
+    print(text, file=sys.stderr, flush=True)
+
+
+class StepLimit:
+    """Counts the model calls and tool calls of one agent. Extra tool calls are cancelled; extra model calls end the run."""
+
+    def __init__(self, role, max_model_calls, max_tool_calls=None, log=to_stderr):
+        self.role = role
+        self.max_model_calls = max_model_calls
+        self.max_tool_calls = max_tool_calls
+        self.log = log
+        self.model_calls = 0
+        self.tool_calls = 0
+
+    def before_model_call(self, event):
+        if self.model_calls >= self.max_model_calls:
+            self.log("step limit: %s reached %d model calls, stopping" % (self.role, self.max_model_calls))
+            raise StepLimitError(self.role + " reached its model call limit")
+        self.model_calls += 1
+
+    def before_tool_call(self, event):
+        if self.max_tool_calls is None:
+            return
+        if self.tool_calls >= self.max_tool_calls:
+            self.log("step limit: %s reached %d tool calls, cancelling" % (self.role, self.max_tool_calls))
+            event.cancel_tool = TOOL_LIMIT_TEXT
+            return
+        self.tool_calls += 1
+
+
+def role_of(prompt):
+    return "triage" if prompt == TRIAGE_PROMPT else "fixer" if prompt == FIXER_PROMPT else "investigator"
+
+
+def attach_limit(agent, limit, events=None):
+    """Register the limit on an agent. The Strands event classes are imported only here."""
+    if events is None:
+        from strands.hooks import BeforeModelCallEvent, BeforeToolCallEvent
+
+        events = (BeforeModelCallEvent, BeforeToolCallEvent)
+    agent.hooks.add_callback(events[0], limit.before_model_call)
+    agent.hooks.add_callback(events[1], limit.before_tool_call)
+
+
+def from_step_limit(err):
+    """Strands wraps an error raised in a hook, so the cause is checked too."""
+    return isinstance(err, StepLimitError) or isinstance(err.__cause__, StepLimitError)
 
 
 def short_name(tool):
@@ -25,7 +84,7 @@ def no_deadline(seconds):
     return contextlib.nullcontext()
 
 
-def make_new_agent(key):
+def make_new_agent(key, log=to_stderr):
     """The real agent factory: a Gemini model and a Strands agent. Strands is imported only here."""
 
     def new_agent(model_name, tools, prompt):
@@ -33,7 +92,10 @@ def make_new_agent(key):
         from strands.models.gemini import GeminiModel
 
         model = GeminiModel(client_args={"api_key": key}, model_id=model_name, params={"temperature": 0.2, "max_output_tokens": 1500})
-        return Agent(model=model, tools=tools, system_prompt=prompt, callback_handler=None)
+        agent = Agent(model=model, tools=tools, system_prompt=prompt, callback_handler=None)
+        role = role_of(prompt)
+        attach_limit(agent, StepLimit(role, *LIMITS[role], log=log))
+        return agent
 
     return new_agent
 
@@ -79,7 +141,13 @@ def build_steps(tools, model_names, new_agent, investigator_prompt, gate_invoke,
         agent = new_agent(model_names[0], fixer_tools, FIXER_PROMPT)  # one model, no fallback: a retry would ask the person twice
         attach(agent, gate, event_type=event_type)
         with deadline(time_limit + wait_seconds + 30):
-            answer = str(agent(fixer_text(report)))
+            try:
+                answer = str(agent(fixer_text(report)))
+            except Exception as err:  # noqa: BLE001
+                # The limit stops only before a model call, so an approved action has already run: report it.
+                if not (gate.used and from_step_limit(err)):
+                    raise
+                answer = "stopped by the step limit after the action"
         # The truth is what the gate did, never what the model says it did.
         return {"acted": gate.used, "outcome": gate.outcome, "answer": clean(answer, 200)}
 
