@@ -51,6 +51,16 @@ def _our_cluster(detail):
     return str(detail.get("clusterArn", "")).endswith("/" + CLUSTER)
 
 
+def _our_service(kind, event, detail):
+    """The cluster also holds the agents' service: only the events of the watched service count.
+    A task event names its service in detail.group; the other two name it in the event's resources."""
+    if kind == "ECS Task State Change":
+        return detail.get("group") == "service:" + SERVICE
+    resources = event.get("resources")
+    wanted = ":service/" + CLUSTER + "/" + SERVICE
+    return isinstance(resources, list) and any(str(item).endswith(wanted) for item in resources)
+
+
 def _signal(label, reason, event):
     return {"label": clean(label, 100), "reason": clean(reason), "event_time": clean(event.get("time", ""), 40)}
 
@@ -71,6 +81,8 @@ def classify(event):
             return _signal("alarm:" + name, state.get("reason", ""), event)
         return None
     if source != "aws.ecs" or not _our_cluster(detail):
+        return None
+    if not _our_service(kind, event, detail):
         return None
     if kind == "ECS Service Action":
         if detail.get("eventType") in ("WARN", "ERROR"):
