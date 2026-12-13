@@ -7,6 +7,7 @@ The module imports no third party package: the agent factory, the deadline and t
 - the fixer's write calls go through the approval gate, which is attached to the fixer agent only;
 - the investigator's report is validated by `parse_report` before anything else sees it."""
 import contextlib
+import json
 import sys
 import time
 
@@ -40,9 +41,11 @@ class StepLimit:
         self.log = log
         self.model_calls = 0
         self.tool_calls = 0
+        self.hits = 0
 
     def before_model_call(self, event):
         if self.model_calls >= self.max_model_calls:
+            self.hits += 1
             self.log("step limit: %s reached %d model calls, stopping" % (self.role, self.max_model_calls))
             raise StepLimitError(self.role + " reached its model call limit")
         self.model_calls += 1
@@ -51,6 +54,7 @@ class StepLimit:
         if self.max_tool_calls is None:
             return
         if self.tool_calls >= self.max_tool_calls:
+            self.hits += 1
             self.log("step limit: %s reached %d tool calls, cancelling" % (self.role, self.max_tool_calls))
             event.cancel_tool = TOOL_LIMIT_TEXT
             return
@@ -84,7 +88,43 @@ def no_deadline(seconds):
     return contextlib.nullcontext()
 
 
-def make_new_agent(key, log=to_stderr):
+METRIC_NAMESPACE = "GuardedOnCall"
+METRICS = (("Incidents", "Count"), ("Errors", "Count"), ("Seconds", "Seconds"), ("InputTokens", "Count"),
+           ("OutputTokens", "Count"), ("ModelCalls", "Count"), ("ToolCalls", "Count"), ("LimitHits", "Count"))
+
+
+def usage_summary(record):
+    """Add up what the agents of one incident used. `record` holds (limit, agent) pairs."""
+    total = {"InputTokens": 0, "OutputTokens": 0, "ModelCalls": 0, "ToolCalls": 0, "LimitHits": 0, "tools": {}}
+    for limit, agent in record:
+        total["ModelCalls"] += limit.model_calls
+        total["LimitHits"] += limit.hits
+        metrics = getattr(agent, "event_loop_metrics", None)
+        if metrics is None:
+            continue
+        usage = getattr(metrics, "accumulated_usage", None) or {}
+        total["InputTokens"] += usage.get("inputTokens", 0)
+        total["OutputTokens"] += usage.get("outputTokens", 0)
+        for name, item in (getattr(metrics, "tool_metrics", None) or {}).items():
+            short = str(name).split("___")[-1]
+            total["tools"][short] = total["tools"].get(short, 0) + item.call_count
+            total["ToolCalls"] += item.call_count
+    return total
+
+
+def metrics_line(result, usage, seconds, now):
+    """One log line in the CloudWatch embedded metric format: CloudWatch turns it into metrics by itself."""
+    outcome = str((result or {}).get("outcome", "crashed"))
+    body = {name: usage.get(name, 0) for name, _unit in METRICS}
+    body.update({"Incidents": 1, "Errors": 1 if outcome in ("error", "crashed") else 0, "Seconds": round(seconds)})
+    body.update({"Service": "agents", "outcome": outcome, "tools": usage.get("tools", {})})
+    body["_aws"] = {"Timestamp": int(now * 1000), "CloudWatchMetrics": [{
+        "Namespace": METRIC_NAMESPACE, "Dimensions": [["Service"]],
+        "Metrics": [{"Name": name, "Unit": unit} for name, unit in METRICS]}]}
+    return json.dumps(body)
+
+
+def make_new_agent(key, log=to_stderr, record=None):
     """The real agent factory: a Gemini model and a Strands agent. Strands is imported only here."""
 
     def new_agent(model_name, tools, prompt):
@@ -94,7 +134,10 @@ def make_new_agent(key, log=to_stderr):
         model = GeminiModel(client_args={"api_key": key}, model_id=model_name, params={"temperature": 0.2, "max_output_tokens": 1500})
         agent = Agent(model=model, tools=tools, system_prompt=prompt, callback_handler=None)
         role = role_of(prompt)
-        attach_limit(agent, StepLimit(role, *LIMITS[role], log=log))
+        limit = StepLimit(role, *LIMITS[role], log=log)
+        attach_limit(agent, limit)
+        if record is not None:
+            record.append((limit, agent))
         return agent
 
     return new_agent
