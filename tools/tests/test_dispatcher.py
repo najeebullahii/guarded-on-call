@@ -13,6 +13,8 @@ FAKE_ACCOUNT = "12345678" + "9012"  # built in two parts so scans for 12 digit n
 CLUSTER_ARN = "arn:aws:ecs:us-east-1:" + FAKE_ACCOUNT + ":cluster/guarded-on-call"
 OTHER_CLUSTER_ARN = "arn:aws:ecs:us-east-1:" + FAKE_ACCOUNT + ":cluster/someone-else"
 T0 = 1_800_000_000
+SERVICE_ARN = "arn:aws:ecs:us-east-1:" + FAKE_ACCOUNT + ":service/guarded-on-call/guarded-on-call-patient"
+AGENTS_ARN = "arn:aws:ecs:us-east-1:" + FAKE_ACCOUNT + ":service/guarded-on-call/guarded-on-call-agents"
 
 
 class Rejected(Exception):
@@ -43,20 +45,20 @@ class FakeDynamo:
 
 
 def service_action(event_type="ERROR", name="SERVICE_TASK_CONFIGURATION_FAILURE", reason="pull failed", cluster=CLUSTER_ARN):
-    return {"source": "aws.ecs", "detail-type": "ECS Service Action", "time": "2026-11-26T22:32:57Z",
+    return {"source": "aws.ecs", "detail-type": "ECS Service Action", "time": "2026-11-26T22:32:57Z", "resources": [SERVICE_ARN],
             "detail": {"clusterArn": cluster, "eventType": event_type, "eventName": name, "reason": reason,
                        "createdAt": "2026-11-26T22:32:57Z"}}
 
 
 def deployment(name="SERVICE_DEPLOYMENT_FAILED", cluster=CLUSTER_ARN):
-    return {"source": "aws.ecs", "detail-type": "ECS Deployment State Change", "time": "2026-11-26T22:44:23Z",
+    return {"source": "aws.ecs", "detail-type": "ECS Deployment State Change", "time": "2026-11-26T22:44:23Z", "resources": [SERVICE_ARN],
             "detail": {"clusterArn": cluster, "eventType": "ERROR", "eventName": name, "deploymentId": "ecs-svc/1",
                        "reason": "ECS deployment circuit breaker: tasks failed to start.", "updatedAt": "x"}}
 
 
 def task(last="DEPROVISIONING", desired="STOPPED", stop_code="EssentialContainerExited",
          reason="Essential container in task exited", cluster=CLUSTER_ARN):
-    detail = {"clusterArn": cluster, "lastStatus": last, "desiredStatus": desired, "startedBy": "ecs-svc/1",
+    detail = {"clusterArn": cluster, "group": "service:guarded-on-call-patient", "lastStatus": last, "desiredStatus": desired, "startedBy": "ecs-svc/1",
               "containers": [{"name": "patient", "exitCode": 1}]}
     if stop_code:
         detail["stopCode"] = stop_code
@@ -140,6 +142,35 @@ class DispatcherTests(unittest.TestCase):
                       {"source": "aws.cloudwatch", "detail-type": "CloudWatch Alarm State Change",
                        "detail": {"alarmName": "guarded-patient-errors", "state": "ALARM"}}):
             self.assertTrue(self.run_event(event)["ignored"], event)
+
+    # the cluster holds more than one service
+    def events_of(self, resource, group):
+        events = [service_action("WARN"), deployment(), task(), task(stop_code="ServiceSchedulerInitiated",
+                                                                    reason="Task failed container health checks")]
+        for event in events:
+            if "resources" in event:
+                event["resources"] = [resource]
+            else:
+                event["detail"]["group"] = group
+        return events
+
+    def assert_all_ignored(self, events):
+        for event in events:
+            self.assertTrue(self.run_event(event)["ignored"], event)
+        self.assertEqual(self.db.puts, 0)
+
+    def test_events_of_the_agents_service_are_ignored(self):
+        self.assert_all_ignored(self.events_of(AGENTS_ARN, "service:guarded-on-call-agents"))
+
+    def test_a_service_name_that_only_looks_like_ours_is_not_ours(self):
+        self.assert_all_ignored(self.events_of(SERVICE_ARN.replace("/guarded-on-call-patient", "/not-guarded-on-call-patient"),
+                                               "service:guarded-on-call-patient-2"))
+
+    def test_an_event_that_names_no_service_is_ignored(self):
+        events = self.events_of(SERVICE_ARN, None)
+        for event in events:
+            event.pop("resources", None)
+        self.assert_all_ignored(events)
 
     # the lock: one investigation for each incident
     def test_the_first_sign_takes_the_lock_and_later_signs_do_not(self):
