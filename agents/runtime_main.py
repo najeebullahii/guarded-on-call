@@ -13,6 +13,7 @@ import os
 import signal
 import sys
 import threading
+import time
 
 import boto3
 from mcp_proxy_for_aws.client import aws_iam_streamablehttp_client
@@ -44,6 +45,7 @@ def main():
         print(redact(text), file=sys.stderr, flush=True)
 
     def handle(incident):
+        record, result, started = [], None, time.time()
         try:
             note("prompt version " + investigator_prompt.PROMPT_VERSION)
             key = boto3.client("ssm", region_name=REGION).get_parameter(Name=investigate.KEY_PARAMETER, WithDecryption=True)["Parameter"]["Value"]
@@ -52,7 +54,7 @@ def main():
             invoke = approval_gate.lambda_invoker(boto3.client("lambda", region_name=REGION))
             with gateway:
                 steps = incident_agents.build_steps(
-                    gateway.list_tools_sync(), investigate.MODELS, incident_agents.make_new_agent(key), investigator_prompt.SYSTEM_PROMPT,
+                    gateway.list_tools_sync(), investigate.MODELS, incident_agents.make_new_agent(key, log=note, record=record), investigator_prompt.SYSTEM_PROMPT,
                     invoke, deadline=investigate.Deadline, wait_seconds=config["approval_wait_seconds"], log=note,
                 )
                 result = pipeline.run_pipeline(incident, steps, log=note)
@@ -61,6 +63,9 @@ def main():
         except Exception as err:  # noqa: BLE001
             note("the incident failed: " + type(err).__name__ + ": " + str(err)[:300])
             raise
+        finally:
+            usage = incident_agents.usage_summary(record)
+            print(incident_agents.metrics_line(result, usage, time.time() - started, time.time()), flush=True)
 
     dynamodb = boto3.client("dynamodb", region_name=REGION)
 
