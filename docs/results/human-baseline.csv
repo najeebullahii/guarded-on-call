@@ -1,0 +1,8 @@
+date,fault,diagnosis_seconds,recovery_seconds,correct,rolled_back,diagnosis,fix
+2026-11-07,missing-image-tag,668,760,y,yes,"The task definition points at an image tag that does not exist, so no task can start.","I rolled the service back to revision 3, the last good version, with update-service"
+2026-11-08,crash-loop,738,918,y,yes,"Crash-loop: new tasks print a FATAL line at startup (cache warmup failed) and never serve a health check, so ECS keeps replacing them.","Rolled back to revision 3"
+2026-11-08,overload,344,517,y,yes,"overload    two threads burn the CPU","Rolled back the service to revision 3, the last good one"
+2026-11-08,out-of-memory,298,503,y,yes,"oom","rollback to the last good revision"
+2026-11-08,benign-noise,338,436,y,no,"Benign noise: the logs show a repeating ERROR line (payment provider timeout) every 10 seconds, but /health returns 200 and the service is steady, so it is a false alarm and no action is needed.","Took no action, the errors are noise and the service is healthy"
+2026-11-08,bad-env-var,464,658,y,yes,"Bad env var: new tasks log FATAL DATABASE_URL is not set and refuse to start, while the old task keeps serving.","Roll back to the last good revision"
+2026-11-08,failing-health-check,194,575,y,yes,"failing-health-check  /health returns 503","Rolled back the service to the previous good revision"

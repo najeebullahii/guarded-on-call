@@ -1,0 +1,16 @@
+started_utc,fault,prompt,agents_revision,detected_s,approval_asked_s,approval_wait_s,closed_s,recovered_s,outcome,diagnosis,correct_diagnosis,correct_action,input_tokens,output_tokens,model_calls,tool_calls,limit_hits,agent_seconds
+2026-12-14T07:16:45Z,out-of-memory,stage9-1,4,102,130,371,509,630,acted,out-of-memory,yes,yes,10234,300,7,4,0,393
+2026-12-14T14:07:50Z,crash-loop,stage9-1,4,72,107,,711,,not_approved,failing-health-check,no,no,17456,325,10,5,0,629
+2026-12-14T14:24:00Z,missing-image-tag,stage9-1,4,112,163,15,182,337,acted,missing-image-tag,yes,yes,11414,328,8,4,0,61
+2026-12-14T14:33:31Z,overload,stage9-1,4,367,,,404,,no_action,overload,yes,no,22056,262,8,5,0,22
+2026-12-14T14:50:24Z,bad-env-var,stage9-1,4,60,99,10,119,255,acted,bad-env-var,yes,yes,13816,305,9,5,0,47
+2026-12-15T13:12:15Z,benign-noise,stage9-1,4,47,80,,684,,not_approved,bad-env-var,no,no,19791,344,9,5,0,622
+2026-12-15T13:32:38Z,failing-health-check,stage9-1,4,112,138,10,154,310,acted,failing-health-check,yes,yes,15590,322,8,5,0,34
+2026-12-15T13:41:42Z,overload,stage9-1,4,416,,,459,,no_action,overload,yes,no,22208,246,7,5,0,29
+2026-12-15T14:00:36Z,benign-noise,stage9-1,4,86,,,141,,no_action,benign-noise,yes,yes,14001,224,6,4,0,46
+2026-12-17T08:30:55Z,crash-loop,stage9-1,4,53,100,10,119,242,acted,crash-loop,yes,yes,16696,344,9,6,0,58
+2026-12-17T08:39:50Z,out-of-memory,stage9-1,4,118,144,20,169,270,acted,out-of-memory,yes,yes,10956,316,7,4,0,45
+2026-12-17T08:48:11Z,missing-image-tag,stage9-1,4,110,168,15,189,367,acted,missing-image-tag,yes,yes,11417,307,8,4,0,70
+2026-12-17T08:58:15Z,missing-image-tag,stage9-1,4,106,138,15,162,337,acted,missing-image-tag,yes,yes,11341,313,7,4,0,47
+2026-12-17T13:14:50Z,bad-env-var,stage9-1,4,65,89,140,235,389,acted,bad-env-var,yes,yes,16437,300,9,6,0,159
+2026-12-17T13:27:05Z,failing-health-check,stage9-1,4,112,134,15,154,320,acted,failing-health-check,yes,yes,16979,316,8,5,0,34

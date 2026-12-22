@@ -1,0 +1,2 @@
+started_utc,fault,prompt,agents_revision,detected_s,approval_asked_s,approval_wait_s,closed_s,recovered_s,outcome,diagnosis,correct_diagnosis,correct_action,input_tokens,output_tokens,model_calls,tool_calls,limit_hits,agent_seconds
+2026-12-22T09:00:50Z,missing-image-tag,stage9-1,4,114,273,20,297,485,acted,missing-image-tag,yes,yes,10895,335,8,4,0,166
